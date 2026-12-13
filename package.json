@@ -1,0 +1,17 @@
+{
+  "name": "casalzinho-fit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Plataforma gamificada de saúde e condicionamento para o casal",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:migrate:local": "wrangler d1 migrations apply casalzinho-fit --local",
+    "db:migrate": "wrangler d1 migrations apply casalzinho-fit --remote",
+    "deploy": "wrangler d1 migrations apply casalzinho-fit --remote && wrangler deploy",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

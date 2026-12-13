@@ -1,0 +1,15 @@
+{
+  "name": "Casalzinho Fit",
+  "short_name": "Casalzinho",
+  "description": "Saúde e condicionamento em dupla, com missões, níveis e torcida.",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#14111d",
+  "theme_color": "#14111d",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

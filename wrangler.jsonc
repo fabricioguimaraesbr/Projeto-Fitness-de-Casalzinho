@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "casalzinho-fit",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "casalzinho-fit",
+      // troque pelo ID gerado em: npx wrangler d1 create casalzinho-fit
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "observability": { "enabled": true }
+  // Domínio próprio (descomente quando publicar):
+  // "routes": [{ "pattern": "fit.fabricioguimaraes.com.br", "custom_domain": true }]
+}
