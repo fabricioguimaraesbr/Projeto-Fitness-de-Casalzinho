@@ -14,7 +14,7 @@
       "binding": "DB",
       "database_name": "casal-fitness",
       // ID do banco D1 "casal-fitness" (as tabelas são criadas pelo próprio app)
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_id": "13b2c7ca-aad9-4e46-bf61-09e63990d759"
     }
   ],
   "observability": { "enabled": true }
