@@ -1,8 +1,26 @@
 // Casalzinho Fit — API (Cloudflare Worker + D1). Os arquivos de /public são servidos como assets.
 import { computeGame, todayBR, addDays } from './game.js';
+import { ensureSchema } from './schema.js';
 
 const SESSION_DAYS = 60;
-const MAX_USERS = 2;
+const INVITE_DAYS = 30;          // convite de casal vale 30 dias
+const MAX_FAILS = 8;             // tentativas erradas por 15 min (login/código)
+
+// ---------- códigos (sem letras/números que confundem: 0/O, 1/I/L) ----------
+const ALPH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function makeCode(prefix) {
+  const r = crypto.getRandomValues(new Uint8Array(8));
+  return prefix + [...r].map((b) => ALPH[b % ALPH.length]).join('');
+}
+export const normCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+export const showCode = (c) => (c ? `${c.slice(0, 3)}-${c.slice(3, 7)}-${c.slice(7)}` : null);
+
+async function tooMany(env, key) {
+  const r = await env.DB.prepare(`SELECT COUNT(*) AS c FROM auth_fails WHERE key = ? AND at > datetime('now', '-15 minutes')`).bind(key).first();
+  return r.c >= MAX_FAILS;
+}
+const fail = (env, key) => env.DB.prepare('INSERT INTO auth_fails (key) VALUES (?)').bind(key).run();
+const ipOf = (req) => req.headers.get('cf-connecting-ip') || 'local';
 
 // ---------- utilidades ----------
 const json = (data, status = 200, headers = {}) =>
@@ -68,7 +86,7 @@ async function newSession(env, userId, req) {
 const publicUser = (u) => u && ({
   id: u.id, name: u.name, email: u.email, height_cm: u.height_cm, sex: u.sex, birth_year: u.birth_year,
   step_goal: u.step_goal, strength_goal: u.strength_goal, sleep_goal: u.sleep_goal,
-  waist_goal_cm: u.waist_goal_cm, compete: !!u.compete, has_token: !!u.api_token_hash,
+  waist_goal_cm: u.waist_goal_cm, compete: !!u.compete, has_token: !!u.api_token_hash, is_admin: !!u.is_admin,
 });
 
 // ---------- gravação de dados ----------
@@ -118,13 +136,14 @@ async function upsertDay(env, userId, d, body, source) {
 
 // ---------- estado do jogo ----------
 async function gameState(env, me) {
-  const users = (await env.DB.prepare('SELECT * FROM users ORDER BY id').all()).results;
+  // isolamento: só os dados do próprio casal saem do banco
+  const users = (await env.DB.prepare('SELECT * FROM users WHERE couple_id = ? ORDER BY id').bind(me.couple_id).all()).results;
   const ids = users.map((u) => u.id);
   const ph = ids.map(() => '?').join(',');
   const [daily, measures, cheers] = await Promise.all([
     env.DB.prepare(`SELECT * FROM daily WHERE user_id IN (${ph})`).bind(...ids).all(),
     env.DB.prepare(`SELECT * FROM measures WHERE user_id IN (${ph})`).bind(...ids).all(),
-    env.DB.prepare(`SELECT from_user, date FROM cheers`).all(),
+    env.DB.prepare(`SELECT from_user, date FROM cheers WHERE from_user IN (${ph})`).bind(...ids).all(),
   ]);
   const today = todayBR();
   const game = computeGame(users, { daily: daily.results, measures: measures.results, cheers: cheers.results }, today);
@@ -134,7 +153,9 @@ async function gameState(env, me) {
      WHERE c.to_user = ? AND c.seen = 0 ORDER BY c.id DESC LIMIT 10`).bind(me.id).all()).results;
   // privacidade: medidas corporais do parceiro não são enviadas
   if (partner && game.person[partner.id]) delete game.person[partner.id].body;
-  return { me: publicUser(me), partner: partner && { id: partner.id, name: partner.name }, game, inbox };
+  const c = await env.DB.prepare('SELECT name, join_code FROM couples WHERE id = ?').bind(me.couple_id).first();
+  const couple = { name: c?.name, join_code: users.length < 2 ? showCode(c?.join_code) : null };
+  return { me: publicUser(me), partner: partner && { id: partner.id, name: partner.name }, couple, game, inbox };
 }
 
 // ---------- rotas ----------
@@ -143,28 +164,67 @@ async function api(req, env, path) {
   const body = method === 'POST' || method === 'PUT' ? await req.json().catch(() => ({})) : {};
 
   if (path === '/api/register' && method === 'POST') {
-    const count = (await env.DB.prepare('SELECT COUNT(*) AS c FROM users').first()).c;
-    if (count >= MAX_USERS) return err('O casal já está completo 💑', 403);
-    if (!env.INVITE_CODE || body.invite !== env.INVITE_CODE) return err('Código de convite inválido', 403);
-    const name = String(body.name || '').trim(), email = String(body.email || '').trim().toLowerCase();
+    const ipKey = 'reg:' + ipOf(req);
+    if (await tooMany(env, ipKey)) return err('Muitas tentativas. Espere 15 minutos.', 429);
+    const code = normCode(body.code ?? body.invite);
+    // 1) primeira conta de todas: código mestre (secret INVITE_CODE) cria o casal do administrador
+    // 2) convite de casal gerado pelo administrador: cria um casal novo
+    // 3) código do par: entra no casal que já existe (máx. 2 pessoas)
+    let plan = null;
+    const hasAdmin = await env.DB.prepare('SELECT 1 FROM users WHERE is_admin = 1 LIMIT 1').first();
+    if (code && !hasAdmin && env.INVITE_CODE && code === normCode(env.INVITE_CODE)) plan = { kind: 'admin' };
+    if (!plan && code) {
+      const inv = await env.DB.prepare(`SELECT code_hash FROM couple_invites WHERE code_hash = ? AND used_at IS NULL AND expires_at > datetime('now')`).bind(await sha256(code)).first();
+      if (inv) plan = { kind: 'invite', hash: inv.code_hash };
+    }
+    if (!plan && code) {
+      const c = await env.DB.prepare('SELECT c.id, (SELECT COUNT(*) FROM users u WHERE u.couple_id = c.id) AS n FROM couples c WHERE c.join_code = ?').bind(code).first();
+      if (c && c.n < 2) plan = { kind: 'join', couple_id: c.id };
+    }
+    if (!plan) { await fail(env, ipKey); return err('Código inválido, vencido ou já usado', 403); }
+
+    const name = String(body.name || '').trim().slice(0, 40), email = String(body.email || '').trim().toLowerCase();
     if (!name || !/^\S+@\S+\.\S+$/.test(email)) return err('Preencha nome e e-mail');
     if (String(body.password || '').length < 8) return err('A senha precisa de pelo menos 8 caracteres');
+    if (await env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) return err('E-mail já cadastrado');
+
+    if (plan.kind === 'invite') { // reserva o convite de forma atômica (uso único)
+      const r = await env.DB.prepare(`UPDATE couple_invites SET used_at = datetime('now') WHERE code_hash = ? AND used_at IS NULL`).bind(plan.hash).run();
+      if (!r.meta.changes) return err('Convite já usado', 403);
+    }
+    let coupleId = plan.couple_id;
+    if (plan.kind !== 'join') {
+      const cname = String(body.couple_name || '').trim().slice(0, 40) || `Casal de ${name.split(' ')[0]}`;
+      coupleId = (await env.DB.prepare('INSERT INTO couples (name, join_code) VALUES (?, ?) RETURNING id').bind(cname, makeCode('PAR')).first()).id;
+      if (plan.kind === 'invite') await env.DB.prepare('UPDATE couple_invites SET used_by_couple = ? WHERE code_hash = ?').bind(coupleId, plan.hash).run();
+    }
     const salt = randomHex(16);
     const h = await hashPassword(body.password, salt);
     const sex = body.sex === 'M' || body.sex === 'F' ? body.sex : null;
-    const height = clamp(num(body.height_cm), 100, 230);
     const r = await env.DB.prepare(
-      `INSERT INTO users (name, email, pass_hash, pass_salt, height_cm, sex, birth_year, strength_goal)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
-    ).bind(name, email, h, salt, height, sex, num(body.birth_year), sex === 'M' ? 3 : 2).first().catch(() => null);
+      `INSERT INTO users (couple_id, is_admin, name, email, pass_hash, pass_salt, height_cm, sex, birth_year, strength_goal)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
+    ).bind(coupleId, plan.kind === 'admin' ? 1 : 0, name, email, h, salt, clamp(num(body.height_cm), 100, 230), sex, num(body.birth_year), sex === 'M' ? 3 : 2).first().catch(() => null);
     if (!r) return err('E-mail já cadastrado');
-    return json({ ok: true }, 200, { 'set-cookie': await newSession(env, r.id, req) });
+    const n = (await env.DB.prepare('SELECT COUNT(*) AS c FROM users WHERE couple_id = ?').bind(coupleId).first()).c;
+    if (n > 2) { await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(r.id).run(); return err('Esse casal já está completo 💑', 403); }
+    if (n === 2) await env.DB.prepare('UPDATE couples SET join_code = NULL WHERE id = ?').bind(coupleId).run();
+    return json({ ok: true, created: plan.kind }, 200, { 'set-cookie': await newSession(env, r.id, req) });
   }
 
   if (path === '/api/login' && method === 'POST') {
-    const u = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(String(body.email || '').trim().toLowerCase()).first();
-    if (!u || !safeEqual(await hashPassword(String(body.password || ''), u.pass_salt), u.pass_hash)) return err('E-mail ou senha incorretos', 401);
-    await env.DB.prepare(`DELETE FROM sessions WHERE expires_at < datetime('now')`).run();
+    const email = String(body.email || '').trim().toLowerCase();
+    const k1 = 'login:' + email, k2 = 'loginip:' + ipOf(req);
+    if (await tooMany(env, k1) || await tooMany(env, k2)) return err('Muitas tentativas. Espere 15 minutos.', 429);
+    const u = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
+    if (!u || !safeEqual(await hashPassword(String(body.password || ''), u.pass_salt), u.pass_hash)) {
+      await fail(env, k1); await fail(env, k2);
+      return err('E-mail ou senha incorretos', 401);
+    }
+    await env.DB.batch([
+      env.DB.prepare(`DELETE FROM sessions WHERE expires_at < datetime('now')`),
+      env.DB.prepare(`DELETE FROM auth_fails WHERE at < datetime('now', '-1 day')`),
+    ]);
     return json({ ok: true }, 200, { 'set-cookie': await newSession(env, u.id, req) });
   }
 
@@ -186,7 +246,7 @@ async function api(req, env, path) {
   }
 
   const me = await currentUser(req, env);
-  if (path === '/api/session') return json({ user: publicUser(me), needsSetup: !me && (await env.DB.prepare('SELECT COUNT(*) AS c FROM users').first()).c < MAX_USERS });
+  if (path === '/api/session') return json({ user: publicUser(me), needsSetup: !me && !(await env.DB.prepare('SELECT 1 FROM users WHERE is_admin = 1 LIMIT 1').first()) });
   if (!me) return err('Faça login', 401);
 
   if (path === '/api/logout' && method === 'POST') {
@@ -250,7 +310,7 @@ async function api(req, env, path) {
   }
 
   if (path === '/api/cheer' && method === 'POST') {
-    const partner = await env.DB.prepare('SELECT id FROM users WHERE id != ? LIMIT 1').bind(me.id).first();
+    const partner = await env.DB.prepare('SELECT id FROM users WHERE couple_id = ? AND id != ? LIMIT 1').bind(me.couple_id, me.id).first();
     if (!partner) return err('Convide seu par primeiro 💌');
     const msg = String(body.message || '').trim().slice(0, 140);
     if (!msg) return err('Mensagem vazia');
@@ -263,6 +323,50 @@ async function api(req, env, path) {
     return json({ ok: true });
   }
 
+  // ---------- casal ----------
+  if (path === '/api/couple' && method === 'GET') {
+    const c = await env.DB.prepare('SELECT id, name, join_code, created_at FROM couples WHERE id = ?').bind(me.couple_id).first();
+    const members = (await env.DB.prepare('SELECT name FROM users WHERE couple_id = ? ORDER BY id').bind(me.couple_id).all()).results.map((m) => m.name);
+    return json({ name: c.name, created_at: c.created_at, members, join_code: members.length < 2 ? showCode(c.join_code) : null });
+  }
+  if (path === '/api/couple' && method === 'PUT') {
+    const name = String(body.name || '').trim().slice(0, 40);
+    if (!name) return err('Dê um nome ao casal');
+    await env.DB.prepare('UPDATE couples SET name = ? WHERE id = ?').bind(name, me.couple_id).run();
+    return json({ ok: true });
+  }
+  if (path === '/api/couple/code' && method === 'POST') { // gera outro código do par (invalida o anterior)
+    const n = (await env.DB.prepare('SELECT COUNT(*) AS c FROM users WHERE couple_id = ?').bind(me.couple_id).first()).c;
+    if (n >= 2) return err('O casal já está completo 💑');
+    const code = makeCode('PAR');
+    await env.DB.prepare('UPDATE couples SET join_code = ? WHERE id = ?').bind(code, me.couple_id).run();
+    return json({ join_code: showCode(code) });
+  }
+
+  // ---------- administração: só o administrador convida novos casais ----------
+  // O administrador NÃO vê dados de outros casais: só nome do casal e se o convite foi usado.
+  if (path.startsWith('/api/admin/')) {
+    if (!me.is_admin) return err('Acesso restrito', 403);
+    if (path === '/api/admin/invites' && method === 'GET') {
+      const rows = (await env.DB.prepare(
+        `SELECT i.hint, i.note, i.created_at, i.expires_at, i.used_at, c.name AS couple_name,
+           (SELECT COUNT(*) FROM users u WHERE u.couple_id = c.id) AS members
+         FROM couple_invites i LEFT JOIN couples c ON c.id = i.used_by_couple ORDER BY i.created_at DESC LIMIT 50`).all()).results;
+      const couples = (await env.DB.prepare('SELECT COUNT(*) AS c FROM couples').first()).c;
+      return json({ invites: rows, couples });
+    }
+    if (path === '/api/admin/invites' && method === 'POST') {
+      const code = makeCode('CSL');
+      await env.DB.prepare(`INSERT INTO couple_invites (code_hash, hint, note, created_by, expires_at) VALUES (?, ?, ?, ?, datetime('now', ?))`)
+        .bind(await sha256(code), code.slice(-4), String(body.note || '').trim().slice(0, 60) || null, me.id, `+${INVITE_DAYS} days`).run();
+      return json({ code: showCode(code), expires_days: INVITE_DAYS });
+    }
+    if (path === '/api/admin/invites/revoke' && method === 'POST') {
+      await env.DB.prepare(`UPDATE couple_invites SET expires_at = datetime('now') WHERE hint = ? AND used_at IS NULL`).bind(String(body.hint || '')).run();
+      return json({ ok: true });
+    }
+  }
+
   return err('Rota não encontrada', 404);
 }
 
@@ -270,7 +374,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/api/')) {
-      try { return await api(req, env, url.pathname); }
+      try { await ensureSchema(env); return await api(req, env, url.pathname); }
       catch (e) { console.error(e); return err('Erro interno', 500); }
     }
     return env.ASSETS.fetch(req);

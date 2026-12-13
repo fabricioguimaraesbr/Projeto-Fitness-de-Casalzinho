@@ -23,6 +23,14 @@ function toast(msg) {
 }
 const pclass = (id) => (S.state && S.state.game && Object.keys(S.state.game.person).map(Number).sort((a, b) => a - b).indexOf(id) === 1 ? 'p1' : 'p0');
 
+function bindShare(el) {
+  el.querySelectorAll('[data-share]').forEach((b) => (b.onclick = async () => {
+    const code = b.dataset.share;
+    const text = `Bora fazer o desafio fitness comigo? 💪 Crie sua conta em ${location.origin} com o código ${code}`;
+    try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast('Copiado! 📋'); } } catch {}
+  }));
+}
+
 // ---------- autenticação ----------
 async function boot() {
   try {
@@ -42,7 +50,9 @@ function renderAuth(mode) {
     <div class="seg"><button data-m="login" class="${mode === 'login' ? 'on' : ''}">Entrar</button><button data-m="register" class="${mode === 'register' ? 'on' : ''}">Criar conta</button></div>
     <form id="f" class="card">
       ${mode === 'register' ? `
-        <label class="f">Código de convite<input name="invite" required autocomplete="off"></label>
+        <label class="f">Código de convite<input name="code" required autocomplete="off" autocapitalize="characters" placeholder="CSL-XXXX-XXXX ou PAR-XXXX-XXXX"></label>
+        <div class="muted small">Recebeu um <b>convite de casal</b> (CSL-…)? Você cria o casal de vocês. Recebeu o <b>código do seu par</b> (PAR-…)? Você entra no casal dele(a).</div>
+        <label class="f">Nome do casal <span class="muted">(só se for criar o casal)</span><input name="couple_name" placeholder="ex.: Casalzinho Sunshine" maxlength="40"></label>
         <label class="f">Seu nome<input name="name" required></label>
         <div class="grid2">
           <label class="f">Altura (cm)<input name="height_cm" inputmode="decimal" required></label>
@@ -58,7 +68,11 @@ function renderAuth(mode) {
   document.getElementById('f').onsubmit = async (ev) => {
     ev.preventDefault();
     const body = Object.fromEntries(new FormData(ev.target));
-    try { await api(mode === 'register' ? '/api/register' : '/api/login', { body }); boot(); }
+    try {
+      const r = await api(mode === 'register' ? '/api/register' : '/api/login', { body });
+      if (r.created && r.created !== 'join') { S.tab = 'ajustes'; setTimeout(() => toast('Casal criado! 💞 Agora mande o código do par pra ela(e).'), 400); }
+      boot();
+    }
     catch (e) { toast(e.message); }
   };
 }
@@ -125,7 +139,8 @@ function viewHoje(el) {
         <div class="bar thin ${o.done ? 'good' : ''}"><i style="width:${pct(o.value, o.target)}%"></i></div></div>`).join('')}
       <div class="muted small">Cada missão vale +50 XP pra cada um. Completar as 4 abre o 🎁 baú (+100 XP cada).</div></section>`;
   } else {
-    html += `<section class="card"><h2>💌 Falta seu par!</h2><div class="muted small">Passe o código de convite pra ela(e) criar a conta. As missões do casal começam quando os dois estiverem aqui.</div></section>`;
+    html += `<section class="card"><h2>💌 Falta seu par!</h2><div class="muted small">Mande este código pra ela(e) criar a conta. As missões do casal começam quando os dois estiverem aqui.</div>
+      ${S.state.couple.join_code ? `<div class="token" style="font-size:1.2rem;text-align:center">${esc(S.state.couple.join_code)}</div><button class="btn" data-share="${esc(S.state.couple.join_code)}">Compartilhar código</button>` : ''}</section>`;
   }
 
   if (mine.suggestion) {
@@ -157,6 +172,7 @@ function viewHoje(el) {
     <div class="muted small">XP da semana: <b>${fmt(w.xp)}</b> · Faltam ${fmt(mine.level.next - mine.level.xp)} XP para o nível ${mine.level.level + 1}</div></section>`;
 
   el.innerHTML = html;
+  bindShare(el);
   el.querySelector('#seen')?.addEventListener('click', async () => { await api('/api/cheers/seen', { body: {} }); S.state.inbox = []; render(); });
   el.querySelector('#acc')?.addEventListener('click', async () => { await api('/api/me', { method: 'PUT', body: { step_goal: mine.suggestion.step_goal } }); await loadState(); render(); toast('Meta atualizada! 🚀'); });
   const send = async (message) => { try { await api('/api/cheer', { body: { message } }); toast('Força enviada! 📣'); await loadState(); render(); } catch (e) { toast(e.message); } };
@@ -331,6 +347,12 @@ function viewAjustes(el) {
     <label class="toggle"><span>⚔️ Topo duelo semanal<br><span class="muted small">Só aparece se os dois ligarem. Sem pressão 😉</span></span><input type="checkbox" name="compete" ${u.compete ? 'checked' : ''}></label>
     <button class="btn">Salvar</button></form>
 
+  <section class="card" id="coupleBox"><h2>💞 Seu casal</h2><div class="muted small">Carregando…</div></section>
+  ${u.is_admin ? `<section class="card" id="adminBox"><h2>🗝️ Convidar outro casal</h2>
+    <div class="muted small">Cada convite cria um casal novo e independente: um casal não vê nada do outro, nem você vê os dados deles. O convite vale 30 dias e só pode ser usado uma vez.</div>
+    <div class="row"><input id="invNote" placeholder="Pra quem? (ex.: Ana e Pedro)" maxlength="60"><button class="btn small" id="invGo">Gerar</button></div>
+    <div id="invNew"></div><div id="invList" class="small"></div></section>` : ''}
+
   <section class="card"><h2>📲 Atalho do iPhone (Saúde)</h2>
     <div class="small muted">Gere seu token pessoal e cole no Atalho. O guia completo está em docs/ATALHO-IPHONE.md no repositório.</div>
     <div class="small">Endereço: <span class="token">${esc(ingest)}</span></div>
@@ -357,7 +379,44 @@ function viewAjustes(el) {
     ev.preventDefault();
     try { await api('/api/me', { method: 'PUT', body: Object.fromEntries(new FormData(ev.target)) }); ev.target.reset(); toast('Senha trocada 🔒'); } catch (e) { toast(e.message); }
   };
-  el.querySelector('#out').onclick = async () => { await api('/api/logout', { body: {} }); S.state = null; boot(); };
+  el.querySelector('#out').onclick = async () => { await api('/api/logout', { body: {} }); S.state = null; S.tab = 'hoje'; boot(); };
+  loadCouple(el);
+  if (u.is_admin) loadInvites(el);
+}
+
+async function loadCouple(el) {
+  const box = el.querySelector('#coupleBox');
+  const c = await api('/api/couple');
+  box.innerHTML = `<h2>💞 Seu casal</h2>
+    <div class="row"><input id="cName" value="${esc(c.name)}" maxlength="40"><button class="btn small ghost" id="cSave">Salvar</button></div>
+    <div class="small">Membros: <b>${c.members.map(esc).join(' e ')}</b></div>
+    ${c.join_code ? `<div class="small muted">Código para seu par entrar (só funciona até o casal ficar completo):</div>
+      <div class="token" style="font-size:1.2rem;text-align:center">${esc(c.join_code)}</div>
+      <div class="row"><button class="btn small" data-share="${esc(c.join_code)}">Compartilhar</button><button class="btn small ghost" id="cNew">Gerar outro código</button></div>`
+      : '<div class="small muted">🔒 Casal completo: ninguém mais consegue entrar.</div>'}`;
+  bindShare(box);
+  box.querySelector('#cSave').onclick = async () => { await api('/api/couple', { method: 'PUT', body: { name: box.querySelector('#cName').value } }); toast('Nome salvo ✅'); };
+  box.querySelector('#cNew')?.addEventListener('click', async () => { await api('/api/couple/code', { body: {} }); loadCouple(el); });
+}
+
+async function loadInvites(el) {
+  const box = el.querySelector('#adminBox');
+  const render = async () => {
+    const r = await api('/api/admin/invites');
+    box.querySelector('#invList').innerHTML = `<div class="muted">${r.couples} casal(is) no app</div>` + r.invites.map((i) => {
+      const used = i.used_at, expired = !used && i.expires_at < new Date().toISOString().replace('T', ' ');
+      const st = used ? `✅ usado por <b>${esc(i.couple_name || '—')}</b> (${i.members}/2)` : expired ? '⌛ vencido' : `⏳ aguardando · <a href="#" data-rev="${esc(i.hint)}" style="color:var(--text-secondary)">revogar</a>`;
+      return `<div class="row between" style="padding:6px 0;border-top:1px solid var(--line)"><span>…${esc(i.hint)} ${i.note ? '· ' + esc(i.note) : ''}</span><span>${st}</span></div>`;
+    }).join('');
+    box.querySelectorAll('[data-rev]').forEach((a) => (a.onclick = async (e) => { e.preventDefault(); await api('/api/admin/invites/revoke', { body: { hint: a.dataset.rev } }); render(); }));
+  };
+  box.querySelector('#invGo').onclick = async () => {
+    const r = await api('/api/admin/invites', { body: { note: box.querySelector('#invNote').value } });
+    box.querySelector('#invNew').innerHTML = `<div class="small">Convite criado (copie agora, ele não aparece de novo):</div>
+      <div class="token" style="font-size:1.2rem;text-align:center">${esc(r.code)}</div><button class="btn small" data-share="${esc(r.code)}">Compartilhar convite</button>`;
+    bindShare(box); box.querySelector('#invNote').value = ''; render();
+  };
+  render();
 }
 async function refreshMe() { await loadState(); }
 

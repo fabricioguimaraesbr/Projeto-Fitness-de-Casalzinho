@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "casalzinho-fit",
+  "name": "projeto-fitness-de-casalzinho",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
   "assets": {
@@ -12,13 +12,11 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "casalzinho-fit",
-      // troque pelo ID gerado em: npx wrangler d1 create casalzinho-fit
-      "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "migrations"
+      "database_name": "casal-fitness",
+      // ID do banco D1 "casal-fitness" (as tabelas são criadas pelo próprio app)
+      "database_id": "00000000-0000-0000-0000-000000000000"
     }
   ],
   "observability": { "enabled": true }
-  // Domínio próprio (descomente quando publicar):
-  // "routes": [{ "pattern": "fit.fabricioguimaraes.com.br", "custom_domain": true }]
+  // Domínio próprio configurado no painel: casal-fitness.fabricioguimaraes.com.br
 }

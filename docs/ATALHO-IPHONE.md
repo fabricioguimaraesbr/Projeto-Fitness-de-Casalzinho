@@ -36,7 +36,7 @@ No app Atalhos, toque em **+** e adicione as ações nesta ordem:
    | `strength_min` | Número | `ForcaMin` |
 
 8. **Obter Conteúdo do URL**:
-   - URL: `https://fit.fabricioguimaraes.com.br/api/ingest`
+   - URL: `https://casal-fitness.fabricioguimaraes.com.br/api/ingest`
    - Método: **POST**
    - Cabeçalhos: `Authorization` = `Bearer SEU_TOKEN`
    - Corpo da Requisição: **Arquivo** → `Dicionário`. Também funciona com corpo **JSON**, mapeando cada campo.

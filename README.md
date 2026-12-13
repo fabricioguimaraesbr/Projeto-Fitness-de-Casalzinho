@@ -6,7 +6,7 @@ Plataforma gamificada de saúde e condicionamento para o casal: missões semanai
 
 ## O que já tem (v0.1)
 
-- 🔐 Login só por convite (máx. 2 contas, o casal)
+- 🔐 **Casais privados por convite**: cada casal é isolado (um não vê nada do outro) e só o administrador gera convites de novos casais
 - 🏠 **Hoje**: nível do casal, 🔥 sequência + 🛡️ escudos, 🎯 missão da semana, o dia de cada um, 📣 torcida e sugestão de meta
 - ➕ **Lançar**: passos, exercício, sono, força, peso, cintura, VO₂máx e % de gordura
 - 📈 **Evolução**: cintura com meta (cintura/altura < 0,5), peso, médias de 7 dias de passos e sono, VO₂máx
@@ -15,6 +15,21 @@ Plataforma gamificada de saúde e condicionamento para o casal: missões semanai
 - 📲 API `/api/ingest` com token pessoal para o **Atalho do iPhone** ([guia](docs/ATALHO-IPHONE.md))
 - 📱 PWA: no Safari, **Compartilhar → Adicionar à Tela de Início**
 - 🔒 Medidas corporais de cada um ficam privadas; o parceiro vê só a atividade
+
+## Segurança e casais
+
+O site é público, mas **nenhum dado aparece sem login**. Cada pessoa tem e-mail e senha próprios, e todo dado pertence a um casal.
+
+| Código | Quem gera | Para quê |
+|---|---|---|
+| Código mestre (`INVITE_CODE`) | secret no Cloudflare | Só a **primeira conta de todas**. Cria o casal do administrador e para de funcionar depois disso |
+| `CSL-XXXX-XXXX` (convite de casal) | administrador, em Ajustes | Cria um **casal novo**. Uso único, vale 30 dias, pode ser revogado |
+| `PAR-XXXX-XXXX` (código do par) | qualquer membro, em Ajustes | O par entra no casal. Some quando o casal fica completo (2 pessoas) |
+
+- Senhas com PBKDF2 (100 mil iterações); convites e tokens guardados só como hash
+- Sessão em cookie `HttpOnly` + `Secure`, válida por 60 dias
+- Depois de 8 tentativas erradas em 15 min (login ou código), o acesso é bloqueado por 15 min
+- O administrador vê só o nome dos casais e se o convite foi usado, nunca os dados deles
 
 ## Stack
 
@@ -34,21 +49,17 @@ test/             testes (node --test)
 ```bash
 npm install
 echo 'INVITE_CODE=um-codigo-secreto' > .dev.vars
-npm run db:migrate:local
-npm run dev            # http://localhost:8787
+npm run dev            # http://localhost:8787 (as tabelas são criadas sozinhas)
 npm test
 ```
 
 ## Publicar no Cloudflare
 
-```bash
-npx wrangler login
-npx wrangler d1 create casalzinho-fit      # copie o database_id para o wrangler.jsonc
-npx wrangler secret put INVITE_CODE        # código que vocês dois vão usar no cadastro
-npm run deploy                             # aplica as migrations e publica
-```
+O Worker `projeto-fitness-de-casalzinho` está ligado a este repositório (Workers Builds): cada push na `main` publica em **https://casal-fitness.fabricioguimaraes.com.br**.
 
-Para usar o domínio próprio, descomente `routes` no `wrangler.jsonc` (`fit.fabricioguimaraes.com.br`).
+1. Banco: crie o D1 `casal-fitness` e coloque o ID em `database_id` no `wrangler.jsonc`. As tabelas o próprio app cria no primeiro acesso.
+2. Código mestre: no painel, Worker › Settings › Variables and Secrets › **Secret** `INVITE_CODE`.
+3. Acesse o site, toque em **Criar conta** e use o código mestre. Você vira o administrador.
 
 ## Roadmap
 
