@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeGame, dayXP, levelInfo, weekStart, addDays, coupleStreak } from '../src/game.js';
-import { num } from '../src/worker.js';
+import { computeGame, dayXP, levelInfo, weekStart, addDays, coupleStreak, waistGoal, weightPace } from '../src/game.js';
+import { num, startStepGoal } from '../src/worker.js';
 
 const F = { id: 1, name: 'Fabricio', step_goal: 8000, strength_goal: 3, sleep_goal: 7, height_cm: 172, compete: 1 };
 const R = { id: 2, name: 'Rafaela', step_goal: 8000, strength_goal: 2, sleep_goal: 7, height_cm: 162, compete: 0 };
@@ -13,8 +13,8 @@ test('datas', () => {
 });
 
 test('XP do dia', () => {
-  const x = dayXP(F, { steps: 9000, exercise_min: 40, strength_sessions: 1, sleep_h: 7.5 }, 2);
-  assert.deepEqual(x.parts, { passos: 90 + 40, exercicio: 40 + 20, forca: 60, sono: 30, torcida: 10 });
+  const x = dayXP(F, { steps: 9000, exercise_min: 40, strength_sessions: 1, cardio_min: 25, diet_ok: 1, protein_ok: 1, sleep_h: 7.5 }, 2);
+  assert.deepEqual(x.parts, { passos: 90 + 40, exercicio: 40 + 20, forca: 60, cardio: 50, alimentacao: 60, sono: 30, torcida: 10 });
   assert.equal(dayXP(F, { steps: 50000 }).parts.passos, 150 + 40); // teto
   assert.equal(dayXP(F, null).total, 0);
 });
@@ -53,17 +53,34 @@ test('estado completo com missão do casal', () => {
   const dailyRows = [], measures = [];
   for (let i = 0; i < 7; i++) {
     const d = addDays('2026-12-07', i);
-    dailyRows.push({ user_id: 1, date: d, steps: 9000, exercise_min: 35, sleep_h: 7, strength_sessions: i % 2 });
-    dailyRows.push({ user_id: 2, date: d, steps: 8500, exercise_min: 30, sleep_h: 7.5, strength_sessions: i < 2 ? 1 : 0 });
+    dailyRows.push({ user_id: 1, date: d, steps: 9000, exercise_min: 35, sleep_h: 7, strength_sessions: i % 2, cardio_min: i % 2 ? 0 : 30, diet_ok: 1 });
+    dailyRows.push({ user_id: 2, date: d, steps: 8500, exercise_min: 30, sleep_h: 7.5, strength_sessions: i < 2 ? 1 : 0, cardio_min: i >= 4 ? 40 : 0, diet_ok: i < 5 ? 1 : 0 });
   }
   measures.push({ user_id: 1, date: '2026-12-07', weight_kg: 82, waist_cm: 94.5 });
   measures.push({ user_id: 2, date: '2026-12-07', weight_kg: 59, waist_cm: 76 });
   const g = computeGame([F, R], { daily: dailyRows, measures, cheers: [{ from_user: 1, date: today }] }, today);
-  assert.equal(g.couple.mission.done, 4);
+  assert.equal(g.couple.mission.done, 6);
   assert.ok(g.couple.mission.chest);
   assert.equal(g.couple.streak.streak, 7);
   assert.equal(g.couple.duel, null);   // Rafaela não topou duelo
   assert.ok(Math.abs(g.person[1].body.whtr - 94.5 / 172) < 1e-9);
   assert.ok(g.person[2].badges.find((b) => b.id === 'rce').got); // 76/162 < 0,5
   assert.ok(g.person[1].level.xp > 1500);
+});
+
+test('metas iniciais e de cintura', () => {
+  assert.equal(startStepGoal(4200), 5500);   // Fabricio
+  assert.equal(startStepGoal(6064), 8000);   // Rafaela
+  assert.equal(startStepGoal(''), 8000);
+  assert.equal(waistGoal(F, 94.5), 86);      // metade de 172
+  assert.equal(waistGoal(R, 76), 72);        // já abaixo de 81: mira 4 cm a menos
+  assert.equal(waistGoal({ ...R, waist_goal_cm: 70 }, 76), 70);
+});
+
+test('ritmo de perda de peso', () => {
+  const w = [0, 7, 14, 21].map((i) => ({ date: addDays('2026-11-20', i), weight_kg: 82 - i * 0.1 })); // -0,7 kg/sem
+  const p = weightPace(w, '2026-12-13');
+  assert.equal(p.kgPerWeek, -0.7);
+  assert.equal(p.zone, 'ideal');             // faixa de 0,4 a 0,8 kg para ~80 kg
+  assert.equal(weightPace(w.slice(0, 2), '2026-12-13'), null);
 });

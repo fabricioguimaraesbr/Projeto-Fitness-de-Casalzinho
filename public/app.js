@@ -58,7 +58,9 @@ function renderAuth(mode) {
           <label class="f">Altura (cm)<input name="height_cm" inputmode="decimal" required></label>
           <label class="f">Sexo<select name="sex"><option value="M">Masculino</option><option value="F">Feminino</option></select></label>
         </div>
-        <label class="f">Ano de nascimento<input name="birth_year" inputmode="numeric"></label>` : ''}
+        <label class="f">Ano de nascimento<input name="birth_year" inputmode="numeric"></label>
+        <label class="f">Sua média de passos por dia<input name="avg_steps" inputmode="numeric" placeholder="app Saúde → Passos → A (ano)"></label>
+        <div class="muted small">A meta inicial vai ser 30% acima da sua média, e sobe aos poucos.</div>` : ''}
       <label class="f">E-mail<input name="email" type="email" autocomplete="username" required></label>
       <label class="f">Senha<input name="password" type="password" autocomplete="${mode === 'register' ? 'new-password' : 'current-password'}" minlength="8" required></label>
       <button class="btn">${mode === 'register' ? 'Criar conta' : 'Entrar'}</button>
@@ -108,7 +110,9 @@ function personCard(p, isMe) {
     ${metric('⏱️ Exercício', r.exercise_min || 0, 30, ' min', cls)}
     ${metric('😴 Sono', r.sleep_h || 0, p.goals.sleep_goal, ' h', cls, 1)}
     <div class="row between small"><span>🏋️ Força hoje</span><b>${(r.strength_sessions || 0) >= 1 ? '✅ feito' : '—'}</b></div>
-    <div class="row between small muted"><span>Força na semana</span><span>${p.week.strength}/${p.goals.strength_goal}</span></div>
+    <div class="row between small"><span>🫀 Cardio hoje</span><b>${(r.cardio_min || 0) >= 20 ? `✅ ${r.cardio_min} min` : (r.cardio_min ? `${r.cardio_min} min` : '—')}</b></div>
+    <div class="row between small"><span>🥗 No plano alimentar</span><b>${r.diet_ok ? '✅' : '—'}</b></div>
+    <div class="row between small muted"><span>Semana: força ${p.week.strength}/${p.goals.strength_goal} · cardio ${p.week.cardio}/${p.goals.cardio_goal}</span><span>🥗 ${p.week.dietDays}/5</span></div>
   </section>`;
 }
 
@@ -134,10 +138,10 @@ function viewHoje(el) {
         <span class="chip">${s.todayDone ? '✅ Hoje os dois já estão ativos' : '⏳ Falta alguém se mexer hoje'}</span></div>
     </section>`;
     const m = c.mission;
-    html += `<section class="card"><div class="row between"><h2>🎯 Missão da semana</h2><span class="chip">${m.done}/4</span></div>
+    html += `<section class="card"><div class="row between"><h2>🎯 Missão da semana</h2><span class="chip">${m.done}/${m.objectives.length}</span></div>
       ${m.objectives.map((o) => `<div class="obj ${o.done ? 'done' : ''}"><span class="ic">${o.done ? '✅' : o.icon}</span><span class="lbl">${o.label}</span><b class="small">${o.value}/${o.target}</b>
         <div class="bar thin ${o.done ? 'good' : ''}"><i style="width:${pct(o.value, o.target)}%"></i></div></div>`).join('')}
-      <div class="muted small">Cada missão vale +50 XP pra cada um. Completar as 4 abre o 🎁 baú (+100 XP cada).</div></section>`;
+      <div class="muted small">Cada missão vale +50 XP pra cada um. Completar todas abre o 🎁 baú (+100 XP cada).</div></section>`;
   } else {
     html += `<section class="card"><h2>💌 Falta seu par!</h2><div class="muted small">Mande este código pra ela(e) criar a conta. As missões do casal começam quando os dois estiverem aqui.</div>
       ${S.state.couple.join_code ? `<div class="token" style="font-size:1.2rem;text-align:center">${esc(S.state.couple.join_code)}</div><button class="btn" data-share="${esc(S.state.couple.join_code)}">Compartilhar código</button>` : ''}</section>`;
@@ -168,6 +172,8 @@ function viewHoje(el) {
   html += `<section class="card"><h2>📅 Sua semana</h2>
     ${metric('❤️ Exercício (OMS: 150 min)', w.exercise_min, 150, ' min', pclass(me.id))}
     ${metric('🏋️ Treinos de força', w.strength, mine.goals.strength_goal, '', pclass(me.id))}
+    ${metric('🫀 Dias de cardio (20+ min)', w.cardio, mine.goals.cardio_goal, '', pclass(me.id))}
+    ${metric('🥗 Dias no plano alimentar', w.dietDays, 5, '', pclass(me.id))}
     ${metric('👣 Dias na meta de passos', w.stepGoalDays, 5, '', pclass(me.id))}
     <div class="muted small">XP da semana: <b>${fmt(w.xp)}</b> · Faltam ${fmt(mine.level.next - mine.level.xp)} XP para o nível ${mine.level.level + 1}</div></section>`;
 
@@ -190,10 +196,14 @@ async function viewLancar(el) {
     <div class="grid2">
       <label class="f">👣 Passos<input name="steps" inputmode="numeric" placeholder="ex.: 8500"></label>
       <label class="f">⏱️ Exercício (min)<input name="exercise_min" inputmode="numeric" placeholder="anel verde"></label>
+      <label class="f">🫀 Cardio (min)<input name="cardio_min" inputmode="numeric" placeholder="caminhada, bike…"></label>
       <label class="f">😴 Sono (h)<input name="sleep_h" inputmode="decimal" placeholder="ex.: 7,5"></label>
       <label class="f">🔥 Calorias ativas<input name="active_kcal" inputmode="numeric"></label>
     </div>
     <label class="toggle"><span>🏋️ Fiz treino de força hoje</span><input type="checkbox" name="strength"></label>
+    <h2>Alimentação</h2>
+    <label class="toggle"><span>🥗 Fiquei no plano alimentar<br><span class="muted small">sem exageros, porções do plano</span></span><input type="checkbox" name="diet_ok"></label>
+    <label class="toggle"><span>🍗 Bati a meta de proteína</span><input type="checkbox" name="protein_ok"></label>
     <h2>Medidas <span class="muted small">(1x por semana é o ideal)</span></h2>
     <div class="grid2">
       <label class="f">⚖️ Peso (kg)<input name="weight_kg" inputmode="decimal"></label>
@@ -208,17 +218,19 @@ async function viewLancar(el) {
   const fill = async (d) => {
     const r = await api('/api/day?date=' + d);
     const v = { ...(r.daily || {}), ...(r.measures || {}) };
-    for (const k of ['steps', 'exercise_min', 'sleep_h', 'active_kcal', 'weight_kg', 'waist_cm', 'vo2max', 'body_fat_pct'])
+    for (const k of ['steps', 'exercise_min', 'cardio_min', 'sleep_h', 'active_kcal', 'weight_kg', 'waist_cm', 'vo2max', 'body_fat_pct'])
       f.elements[k].value = v[k] != null ? String(v[k]).replace('.', ',') : '';
     f.elements.strength.checked = (v.strength_sessions || 0) >= 1;
+    f.elements.diet_ok.checked = !!v.diet_ok; f.elements.protein_ok.checked = !!v.protein_ok;
   };
   f.elements.date.onchange = (e) => { S.lancarDate = e.target.value; fill(e.target.value); };
   fill(d0).catch(() => {});
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     const body = {};
-    for (const [k, v] of new FormData(f)) if (v !== '' && k !== 'strength') body[k] = v;
+    for (const [k, v] of new FormData(f)) if (v !== '' && !['strength', 'diet_ok', 'protein_ok'].includes(k)) body[k] = v;
     body.strength = f.elements.strength.checked;
+    body.diet_ok = f.elements.diet_ok.checked; body.protein_ok = f.elements.protein_ok.checked;
     try {
       const before = S.state.game.person[S.state.me.id].level;
       await api('/api/log', { body });
@@ -300,8 +312,11 @@ async function viewEvolucao(el) {
   el.querySelector('#evo').outerHTML = `
   <div class="grid2">
     <div class="tile"><span class="muted small">Peso atual</span><span class="v">${fmt(b.weight?.weight_kg, 1)} kg</span><span class="small muted">${dw == null ? 'primeira medida' : sign(dw, 1) + ' kg desde o início'}</span></div>
-    <div class="tile"><span class="muted small">Cintura / altura</span><span class="v">${b.whtr ? fmt(b.whtr, 2) : '—'}</span><span class="small muted">${b.whtr ? (b.whtr < 0.5 ? '✅ zona saudável (&lt; 0,50)' : `meta: &lt; 0,50 (${fmt(me.goals.waist_goal_cm, 1)} cm)`) : 'registre a cintura'}</span></div>
+    <div class="tile"><span class="muted small">Cintura / altura</span><span class="v">${b.whtr ? fmt(b.whtr, 2) : '—'}</span><span class="small muted">${b.whtr ? (b.whtr < 0.5 ? `✅ zona saudável · meta: ${fmt(me.goals.waist_goal_cm, 1)} cm` : `meta: &lt; 0,50 (${fmt(me.goals.waist_goal_cm, 1)} cm)`) : 'registre a cintura'}</span></div>
   </div>
+  ${(() => { const pc = b.pace; if (!pc) return '<div class="tile"><span class="muted small">Ritmo de perda de peso</span><span class="small muted">Pese-se pelo menos 3 vezes em 2 semanas para calcular.</span></div>';
+    const lab = { ideal: '✅ no ritmo ideal', rapido: '⚠️ rápido demais: risco de perder músculo', lento: '🐢 devagar: revise o plano alimentar', subindo: '📈 subindo: revise o plano alimentar' }[pc.zone];
+    return `<div class="tile"><span class="muted small">Ritmo de perda de peso (últimas 4 semanas)</span><span class="v">${sign(pc.kgPerWeek, 2)} kg/sem</span><span class="small">${lab}</span><span class="small muted">Faixa ideal: ${fmt(pc.ideal[0], 1)} a ${fmt(pc.ideal[1], 1)} kg/semana (0,5% a 1% do peso)</span></div>`; })()}
   <section class="card"><h2>📏 Cintura (cm) <span class="muted small">${dc == null ? '' : sign(dc, 1) + ' cm'}</span></h2>${lineChart(C, { color, unit: ' cm', ref: me.goals.waist_goal_cm ? { y: me.goals.waist_goal_cm, label: 'meta ' + fmt(me.goals.waist_goal_cm, 1) } : null })}</section>
   <section class="card"><h2>⚖️ Peso (kg)</h2>${lineChart(W, { color, unit: ' kg' })}
     <div class="muted small">Ganhando massa e perdendo gordura, o peso pode até parar. Por isso a cintura é o melhor termômetro.</div></section>
@@ -341,8 +356,9 @@ function viewAjustes(el) {
       <label class="f">Altura (cm)<input name="height_cm" inputmode="decimal" value="${u.height_cm ?? ''}"></label>
       <label class="f">👣 Meta de passos/dia<input name="step_goal" inputmode="numeric" value="${u.step_goal}"></label>
       <label class="f">🏋️ Treinos de força/semana<input name="strength_goal" inputmode="numeric" value="${u.strength_goal}"></label>
+      <label class="f">🫀 Dias de cardio/semana<input name="cardio_goal" inputmode="numeric" value="${u.cardio_goal ?? 3}"></label>
       <label class="f">😴 Meta de sono (h)<input name="sleep_goal" inputmode="decimal" value="${String(u.sleep_goal).replace('.', ',')}"></label>
-      <label class="f">📏 Meta de cintura (cm)<input name="waist_goal_cm" inputmode="decimal" placeholder="padrão: metade da altura" value="${u.waist_goal_cm ?? ''}"></label>
+      <label class="f">📏 Meta de cintura (cm)<input name="waist_goal_cm" inputmode="decimal" placeholder="automática" value="${u.waist_goal_cm ?? ''}"></label>
     </div>
     <label class="toggle"><span>⚔️ Topo duelo semanal<br><span class="muted small">Só aparece se os dois ligarem. Sem pressão 😉</span></span><input type="checkbox" name="compete" ${u.compete ? 'checked' : ''}></label>
     <button class="btn">Salvar</button></form>

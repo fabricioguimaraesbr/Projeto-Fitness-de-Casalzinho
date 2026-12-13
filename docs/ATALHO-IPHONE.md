@@ -23,8 +23,10 @@ No app Atalhos, toque em **+** e adicione as ações nesta ordem:
    Deixe a duração em **minutos** e renomeie para `SonoMin`.
 5. **Encontrar Treinos**, com Tipo = *Treino de Força Tradicional* (adicione também *Treino de Força Funcional*, se usarem) e Data de Início = *hoje*.
    Depois **Obter Detalhes dos Treinos** → *Duração* em minutos, e **Calcular Estatísticas** → *Soma*. Renomeie para `ForcaMin`.
-6. **Data Atual**, depois **Formatar Data** com formato personalizado `yyyy-MM-dd`. Renomeie para `Dia`.
-7. **Dicionário** com as chaves:
+6. **Encontrar Treinos**, com Data de Início = *hoje* e Tipo = *Caminhada*, *Corrida*, *Ciclismo*, *Elíptico*, *HIIT*, *Natação*, *Dança* ou *Remo* (os treinos de cardio que vocês usam).
+   Depois **Obter Detalhes dos Treinos** → *Duração* em minutos, e **Calcular Estatísticas** → *Soma*. Renomeie para `CardioMin`.
+7. **Data Atual**, depois **Formatar Data** com formato personalizado `yyyy-MM-dd`. Renomeie para `Dia`.
+8. **Dicionário** com as chaves:
 
    | Chave | Tipo | Valor |
    |---|---|---|
@@ -34,15 +36,18 @@ No app Atalhos, toque em **+** e adicione as ações nesta ordem:
    | `active_kcal` | Número | `Kcal` |
    | `sleep_min` | Número | `SonoMin` |
    | `strength_min` | Número | `ForcaMin` |
+   | `cardio_min` | Número | `CardioMin` |
 
-8. **Obter Conteúdo do URL**:
+9. **Obter Conteúdo do URL**:
    - URL: `https://casal-fitness.fabricioguimaraes.com.br/api/ingest`
    - Método: **POST**
    - Cabeçalhos: `Authorization` = `Bearer SEU_TOKEN`
    - Corpo da Requisição: **Arquivo** → `Dicionário`. Também funciona com corpo **JSON**, mapeando cada campo.
-9. (Opcional) **Mostrar Notificação** com o resultado.
+10. (Opcional) **Mostrar Notificação** com o resultado.
 
-Se o atalho mandar `strength_min` de 10 ou mais, o dia conta como treino de força.
+Se o atalho mandar `strength_min` de 10 ou mais, o dia conta como treino de força. Com `cardio_min` de 20 ou mais, conta como dia de cardio.
+
+Alimentação (`diet_ok`, `protein_ok`) é marcada à mão na aba **Lançar**.
 
 ## 3. Automatize
 
@@ -70,4 +75,4 @@ Uma ferramenta de importação do arquivo **Exportar Todos os Dados de Saúde** 
 
 - Datas: `2026-12-13` ou `13/12/2026` (sem data = hoje, fuso de São Paulo)
 - Números: `7.5`, `7,5`, `8.123` (milhar) ou `"8123 passos"`
-- Campos: `steps`, `exercise_min`, `active_kcal`, `sleep_h` **ou** `sleep_min`, `strength` (true/false) **ou** `strength_min`, `weight_kg`, `waist_cm`, `body_fat_pct`, `vo2max`
+- Campos: `steps`, `exercise_min`, `cardio_min`, `diet_ok`, `protein_ok`, `active_kcal`, `sleep_h` **ou** `sleep_min`, `strength` (true/false) **ou** `strength_min`, `weight_kg`, `waist_cm`, `body_fat_pct`, `vo2max`

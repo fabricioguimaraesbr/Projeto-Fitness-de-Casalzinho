@@ -10,10 +10,14 @@ export const RULES = {
   exerciseDailyBonusMin: 30, // 30 min/dia ≈ 150 min/semana em 5 dias (OMS)
   exerciseDailyBonus: 20,
   strengthXp: 60,            // por dia com treino de força
+  cardioMinSession: 20,      // dia de cardio = 20 min ou mais de treino aeróbico
+  cardioXp: 50,
+  dietXp: 40,                // dia dentro do plano alimentar (déficit leve)
+  proteinXp: 20,             // bateu a meta de proteína
   sleepXp: 30,               // noite dentro da meta
   sleepNearXp: 10,           // até 1h abaixo da meta
   cheerXp: 5, cheerMaxPerDay: 3,
-  weekly: { who150: 100, strengthGoal: 100, stepDays5: 80, weight: 15, waist: 25 },
+  weekly: { who150: 100, strengthGoal: 100, cardioGoal: 100, stepDays5: 80, diet5: 100, weight: 15, waist: 25 },
   mission: { perObjective: 50, chest: 100 },
   stepGoalMax: 10000,        // benefício de mortalidade estabiliza ~8–10 mil (<60 anos)
   stepGoalStep: 500,
@@ -54,17 +58,20 @@ const n = (v) => (v == null || Number.isNaN(+v) ? 0 : +v);
 
 export function isActiveDay(u, r) {
   if (!r) return false;
-  return n(r.steps) >= u.step_goal || n(r.exercise_min) >= RULES.exerciseDailyBonusMin || n(r.strength_sessions) >= 1;
+  return n(r.steps) >= u.step_goal || n(r.exercise_min) >= RULES.exerciseDailyBonusMin
+    || n(r.strength_sessions) >= 1 || n(r.cardio_min) >= RULES.cardioMinSession;
 }
 
 export function dayXP(u, r, cheersSent = 0) {
-  const p = { passos: 0, exercicio: 0, forca: 0, sono: 0, torcida: 0 };
+  const p = { passos: 0, exercicio: 0, forca: 0, cardio: 0, alimentacao: 0, sono: 0, torcida: 0 };
   if (r) {
     p.passos = Math.floor(Math.min(n(r.steps), RULES.stepsCap) / 100) * RULES.stepsXpPer100
       + (n(r.steps) >= u.step_goal ? RULES.stepGoalBonus : 0);
     p.exercicio = Math.min(n(r.exercise_min), RULES.exerciseCapMin)
       + (n(r.exercise_min) >= RULES.exerciseDailyBonusMin ? RULES.exerciseDailyBonus : 0);
     p.forca = n(r.strength_sessions) >= 1 ? RULES.strengthXp : 0;
+    p.cardio = n(r.cardio_min) >= RULES.cardioMinSession ? RULES.cardioXp : 0;
+    p.alimentacao = (n(r.diet_ok) ? RULES.dietXp : 0) + (n(r.protein_ok) ? RULES.proteinXp : 0);
     const s = n(r.sleep_h);
     p.sono = s >= u.sleep_goal && s <= 10 ? RULES.sleepXp : (s >= u.sleep_goal - 1 && s > 0 ? RULES.sleepNearXp : 0);
   }
@@ -74,7 +81,7 @@ export function dayXP(u, r, cheersSent = 0) {
 
 // ---------- semana ----------
 export function weekStats(u, daily, measures, ws, upTo) {
-  const s = { exercise_min: 0, strength: 0, stepGoalDays: 0, sleepGoalNights: 0, steps: 0,
+  const s = { exercise_min: 0, strength: 0, cardio: 0, cardio_min: 0, dietDays: 0, proteinDays: 0, stepGoalDays: 0, sleepGoalNights: 0, steps: 0,
     activeDays: 0, weight: false, waist: false, days: 0 };
   for (let i = 0; i < 7; i++) {
     const d = addDays(ws, i);
@@ -84,6 +91,10 @@ export function weekStats(u, daily, measures, ws, upTo) {
     if (r) {
       s.exercise_min += n(r.exercise_min);
       s.strength += n(r.strength_sessions) >= 1 ? 1 : 0;
+      s.cardio_min += n(r.cardio_min);
+      if (n(r.cardio_min) >= RULES.cardioMinSession) s.cardio++;
+      if (n(r.diet_ok)) s.dietDays++;
+      if (n(r.protein_ok)) s.proteinDays++;
       s.steps += n(r.steps);
       if (n(r.steps) >= u.step_goal) s.stepGoalDays++;
       if (n(r.sleep_h) >= u.sleep_goal) s.sleepGoalNights++;
@@ -97,6 +108,8 @@ export function weekStats(u, daily, measures, ws, upTo) {
   s.bonus = {
     oms150: s.exercise_min >= 150 ? W.who150 : 0,
     forca: s.strength >= u.strength_goal ? W.strengthGoal : 0,
+    cardio: s.cardio >= (u.cardio_goal ?? 3) ? W.cardioGoal : 0,
+    alimentacao: s.dietDays >= 5 ? W.diet5 : 0,
     passos5: s.stepGoalDays >= 5 ? W.stepDays5 : 0,
     peso: s.weight ? W.weight : 0,
     cintura: s.waist ? W.waist : 0,
@@ -108,7 +121,9 @@ export function weekStats(u, daily, measures, ws, upTo) {
     Math.min(1, s.stepGoalDays / Math.min(5, sd)) +
     Math.min(1, s.exercise_min / 150) +
     Math.min(1, s.strength / Math.max(1, u.strength_goal)) +
-    Math.min(1, s.sleepGoalNights / Math.min(5, sd))) / 4);
+    Math.min(1, s.cardio / Math.max(1, u.cardio_goal ?? 3)) +
+    Math.min(1, s.dietDays / Math.min(5, sd)) +
+    Math.min(1, s.sleepGoalNights / Math.min(5, sd))) / 6);
   return s;
 }
 
@@ -125,6 +140,8 @@ export function coupleMission(users, ctx, ws, upTo) {
   }
   const objectives = [
     { id: 'forca', icon: '🏋️', label: 'Os dois batem a meta de força', value: Math.min(sa.strength, a.strength_goal) + Math.min(sb.strength, b.strength_goal), target: a.strength_goal + b.strength_goal },
+    { id: 'cardio', icon: '🫀', label: 'Os dois batem a meta de cardio', value: Math.min(sa.cardio, a.cardio_goal ?? 3) + Math.min(sb.cardio, b.cardio_goal ?? 3), target: (a.cardio_goal ?? 3) + (b.cardio_goal ?? 3) },
+    { id: 'dieta', icon: '🥗', label: 'Dias no plano alimentar (somados)', value: sa.dietDays + sb.dietDays, target: 10 },
     { id: 'juntos', icon: '🤝', label: 'Dias ativos juntos', value: together, target: 5 },
     { id: 'sono', icon: '😴', label: 'Noites de sono na meta (somadas)', value: sa.sleepGoalNights + sb.sleepGoalNights, target: 8 },
     { id: 'medidas', icon: '📏', label: 'Os dois se pesam na semana', value: (sa.weight ? 1 : 0) + (sb.weight ? 1 : 0), target: 2 },
@@ -157,6 +174,36 @@ export function coupleStreak(users, ctx, start, today) {
   return { streak, best, shields, shieldsUsed: used, todayDone };
 }
 
+// Meta de cintura: a escolhida pela pessoa; senão metade da altura;
+// quem já está abaixo disso (foco em perder gordura) mira 4 cm a menos que a primeira medida.
+export function waistGoal(u, firstWaist) {
+  if (u.waist_goal_cm) return u.waist_goal_cm;
+  if (!u.height_cm) return null;
+  const half = Math.round(u.height_cm * 5) / 10;
+  if (firstWaist && firstWaist < half) return Math.round((firstWaist - 4) * 10) / 10;
+  return half;
+}
+
+// Ritmo de perda de peso: inclinação (kg/semana) das pesagens dos últimos 28 dias.
+// Faixa saudável usada no app: perder 0,5% a 1% do peso por semana.
+export function weightPace(weights, today) {
+  const from = addDays(today, -28);
+  const pts = weights.filter((w) => w.date >= from).map((w) => ({ x: daysBetween(from, w.date), y: w.weight_kg }));
+  if (pts.length < 3 || pts.at(-1).x - pts[0].x < 10) return null;
+  const mx = pts.reduce((a, p) => a + p.x, 0) / pts.length, my = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+  const sxy = pts.reduce((a, p) => a + (p.x - mx) * (p.y - my), 0), sxx = pts.reduce((a, p) => a + (p.x - mx) ** 2, 0);
+  const perWeek = (sxy / sxx) * 7, w = pts.at(-1).y;
+  const lo = -0.01 * w, hi = -0.005 * w; // -1% a -0,5% por semana
+  const zone = perWeek < lo ? 'rapido' : perWeek <= hi ? 'ideal' : perWeek < 0 ? 'lento' : 'subindo';
+  return { kgPerWeek: Math.round(perWeek * 100) / 100, ideal: [Math.round(hi * 10) / 10, Math.round(lo * 10) / 10], zone };
+}
+
+function stepDataDays(daily, ws) {
+  let k = 0;
+  for (let i = 0; i < 7; i++) if (n(daily.get(addDays(ws, i))?.steps) > 0) k++;
+  return k;
+}
+
 // ---------- estado completo ----------
 // users: [{id,name,step_goal,strength_goal,sleep_goal,height_cm,waist_goal_cm,compete}]
 // rows: { daily: [...], measures: [...], cheers: [{from_user,date}] }
@@ -176,7 +223,7 @@ export function computeGame(users, rows, today) {
   const person = {};
   for (const u of users) {
     const c = ctx[u.id];
-    let xp = 0, totalSteps = 0, totalStrength = 0, bestSteps = 0, bestWeekXp = 0, sleepRun = 0, bestSleepRun = 0;
+    let xp = 0, totalSteps = 0, totalStrength = 0, totalCardio = 0, bestSteps = 0, bestWeekXp = 0, sleepRun = 0, bestSleepRun = 0;
     let weekXp = 0, curWeekXp = 0;
     for (let d = start; d <= today; d = addDays(d, 1)) {
       if (d === weekStart(d)) weekXp = 0;
@@ -186,6 +233,7 @@ export function computeGame(users, rows, today) {
       if (r) {
         totalSteps += n(r.steps); bestSteps = Math.max(bestSteps, n(r.steps));
         if (n(r.strength_sessions) >= 1) totalStrength++;
+        if (n(r.cardio_min) >= RULES.cardioMinSession) totalCardio++;
         sleepRun = n(r.sleep_h) >= u.sleep_goal ? sleepRun + 1 : 0;
         bestSleepRun = Math.max(bestSleepRun, sleepRun);
       } else sleepRun = 0;
@@ -204,7 +252,7 @@ export function computeGame(users, rows, today) {
     if (start <= addDays(curWeek, -7)) {
       if (lastWeek.stepGoalDays >= 5 && u.step_goal < RULES.stepGoalMax)
         suggestion = { step_goal: Math.min(RULES.stepGoalMax, u.step_goal + RULES.stepGoalStep), why: `Você bateu a meta de passos em ${lastWeek.stepGoalDays} dias semana passada. Hora de subir um degrau!` };
-      else if (lastWeek.stepGoalDays <= 1 && u.step_goal > 5000)
+      else if (lastWeek.stepGoalDays <= 1 && u.step_goal > 5000 && stepDataDays(c.daily, addDays(curWeek, -7)) >= 4)
         suggestion = { step_goal: u.step_goal - RULES.stepGoalStep, why: 'Semana difícil? Baixar um pouco a meta ajuda a manter o ritmo — consistência vale mais que intensidade.' };
     }
     const ml = c.measureList;
@@ -219,6 +267,8 @@ export function computeGame(users, rows, today) {
       { id: 'forca10', icon: '💪', name: 'Dez de força', desc: '10 dias de treino de força', got: totalStrength >= 10 },
       { id: 'forca50', icon: '🦾', name: 'Reserva muscular', desc: '50 dias de treino de força', got: totalStrength >= 50 },
       { id: 'forca100', icon: '🏛️', name: 'Pilar da longevidade', desc: '100 dias de treino de força', got: totalStrength >= 100 },
+      { id: 'cardio10', icon: '🫀', name: 'Coração em forma', desc: '10 dias de cardio', got: totalCardio >= 10 },
+      { id: 'cardio50', icon: '🏃', name: 'Motor potente', desc: '50 dias de cardio', got: totalCardio >= 50 },
       { id: 'milhao', icon: '👣', name: 'Um milhão de passos', desc: '1.000.000 de passos acumulados', got: totalSteps >= 1e6 },
       { id: 'sono7', icon: '🌙', name: 'Sono em dia', desc: '7 noites seguidas na meta de sono', got: bestSleepRun >= 7 },
       { id: 'cintura2', icon: '📉', name: 'Menos 2 cm', desc: 'Cintura 2 cm abaixo da primeira medida', got: !!(lastWaist && firstWaist && lastWaist <= firstWaist - 2) },
@@ -234,11 +284,12 @@ export function computeGame(users, rows, today) {
       level: levelInfo(xp),
       today: { row: today_r, xp: dayXP(u, today_r, c.cheers.get(today) || 0), active: isActiveDay(u, today_r) },
       week: { ...weekStats(u, c.daily, c.measures, curWeek, today), xp: curWeekXp },
-      goals: { step_goal: u.step_goal, strength_goal: u.strength_goal, sleep_goal: u.sleep_goal,
-        waist_goal_cm: u.waist_goal_cm || (u.height_cm ? Math.round(u.height_cm * 0.5 * 10) / 10 : null) },
+      goals: { step_goal: u.step_goal, strength_goal: u.strength_goal, cardio_goal: u.cardio_goal ?? 3, sleep_goal: u.sleep_goal,
+        waist_goal_cm: waistGoal(u, firstWaist) },
       suggestion,
-      records: { bestSteps, bestWeekXp, totalSteps, totalStrength, bestSleepRun },
-      body: { weight: weights.at(-1) || null, firstWeight: weights[0] || null, waist: waists.at(-1) || null, firstWaist: waists[0] || null, whtr },
+      records: { bestSteps, bestWeekXp, totalSteps, totalStrength, totalCardio, bestSleepRun },
+      body: { weight: weights.at(-1) || null, firstWeight: weights[0] || null, waist: waists.at(-1) || null, firstWaist: waists[0] || null, whtr,
+        pace: weightPace(weights, today) },
       badges,
     };
   }

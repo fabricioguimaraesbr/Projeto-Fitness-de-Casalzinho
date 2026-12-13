@@ -66,6 +66,13 @@ function normDate(d, today) {
 }
 function clamp(x, lo, hi) { return x == null ? null : Math.min(hi, Math.max(lo, x)); }
 
+// Meta inicial de passos = média atual +30%, arredondada para 500 (entre 4.000 e 10.000)
+export function startStepGoal(avg) {
+  const a = num(avg);
+  if (!a || a < 500) return 8000;
+  return Math.min(10000, Math.max(4000, Math.round((a * 1.3) / 500) * 500));
+}
+
 // ---------- sessão ----------
 async function currentUser(req, env) {
   const cookie = req.headers.get('cookie') || '';
@@ -85,12 +92,12 @@ async function newSession(env, userId, req) {
 }
 const publicUser = (u) => u && ({
   id: u.id, name: u.name, email: u.email, height_cm: u.height_cm, sex: u.sex, birth_year: u.birth_year,
-  step_goal: u.step_goal, strength_goal: u.strength_goal, sleep_goal: u.sleep_goal,
+  step_goal: u.step_goal, strength_goal: u.strength_goal, cardio_goal: u.cardio_goal, sleep_goal: u.sleep_goal,
   waist_goal_cm: u.waist_goal_cm, compete: !!u.compete, has_token: !!u.api_token_hash, is_admin: !!u.is_admin,
 });
 
 // ---------- gravação de dados ----------
-const DAILY_FIELDS = { steps: [0, 100000, true], exercise_min: [0, 1440, true], active_kcal: [0, 10000, true], sleep_h: [0, 16, false], strength_sessions: [0, 5, true] };
+const DAILY_FIELDS = { steps: [0, 100000, true], exercise_min: [0, 1440, true], cardio_min: [0, 1440, true], active_kcal: [0, 10000, true], sleep_h: [0, 16, false], strength_sessions: [0, 5, true] };
 const MEASURE_FIELDS = { weight_kg: [25, 300], waist_cm: [40, 200], body_fat_pct: [3, 70], vo2max: [10, 90] };
 
 async function upsertDay(env, userId, d, body, source) {
@@ -107,6 +114,8 @@ async function upsertDay(env, userId, d, body, source) {
   if (body.strength === true || body.strength === 'true' || body.strength === 1) vals.strength_sessions = 1;
   if (body.strength === false || body.strength === 'false' || body.strength === 0) vals.strength_sessions = 0;
   if (vals.sleep_h != null) vals.sleep_h = Math.round(vals.sleep_h * 10) / 10;
+  const bool = (v) => (v === true || v === 'true' || v === 1 || v === '1' ? 1 : v === false || v === 'false' || v === 0 || v === '0' ? 0 : null);
+  for (const k of ['diet_ok', 'protein_ok']) { const b = bool(body[k]); if (b != null) vals[k] = b; }
 
   const mvals = {};
   for (const [k, [lo, hi]] of Object.entries(MEASURE_FIELDS)) {
@@ -202,9 +211,9 @@ async function api(req, env, path) {
     const h = await hashPassword(body.password, salt);
     const sex = body.sex === 'M' || body.sex === 'F' ? body.sex : null;
     const r = await env.DB.prepare(
-      `INSERT INTO users (couple_id, is_admin, name, email, pass_hash, pass_salt, height_cm, sex, birth_year, strength_goal)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
-    ).bind(coupleId, plan.kind === 'admin' ? 1 : 0, name, email, h, salt, clamp(num(body.height_cm), 100, 230), sex, num(body.birth_year), sex === 'M' ? 3 : 2).first().catch(() => null);
+      `INSERT INTO users (couple_id, is_admin, name, email, pass_hash, pass_salt, height_cm, sex, birth_year, strength_goal, step_goal)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
+    ).bind(coupleId, plan.kind === 'admin' ? 1 : 0, name, email, h, salt, clamp(num(body.height_cm), 100, 230), sex, num(body.birth_year), sex === 'M' ? 3 : 2, startStepGoal(body.avg_steps)).first().catch(() => null);
     if (!r) return err('E-mail já cadastrado');
     const n = (await env.DB.prepare('SELECT COUNT(*) AS c FROM users WHERE couple_id = ?').bind(coupleId).first()).c;
     if (n > 2) { await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(r.id).run(); return err('Esse casal já está completo 💑', 403); }
@@ -264,6 +273,7 @@ async function api(req, env, path) {
     if (body.height_cm !== undefined) put('height_cm', clamp(num(body.height_cm), 100, 230));
     if (body.step_goal !== undefined) put('step_goal', Math.round(clamp(num(body.step_goal), 2000, 30000) ?? 8000));
     if (body.strength_goal !== undefined) put('strength_goal', Math.round(clamp(num(body.strength_goal), 0, 7) ?? 2));
+    if (body.cardio_goal !== undefined) put('cardio_goal', Math.round(clamp(num(body.cardio_goal), 0, 7) ?? 3));
     if (body.sleep_goal !== undefined) put('sleep_goal', clamp(num(body.sleep_goal), 5, 10) ?? 7);
     if (body.waist_goal_cm !== undefined) put('waist_goal_cm', clamp(num(body.waist_goal_cm), 40, 200));
     if (body.compete !== undefined) put('compete', body.compete ? 1 : 0);
@@ -303,7 +313,7 @@ async function api(req, env, path) {
     const days = Math.min(730, Math.max(7, +new URL(req.url).searchParams.get('days') || 180));
     const from = addDays(todayBR(), -days);
     const [daily, measures] = await Promise.all([
-      env.DB.prepare('SELECT date, steps, exercise_min, sleep_h, strength_sessions FROM daily WHERE user_id = ? AND date >= ? ORDER BY date').bind(me.id, from).all(),
+      env.DB.prepare('SELECT date, steps, exercise_min, cardio_min, sleep_h, strength_sessions, diet_ok FROM daily WHERE user_id = ? AND date >= ? ORDER BY date').bind(me.id, from).all(),
       env.DB.prepare('SELECT date, weight_kg, waist_cm, body_fat_pct, vo2max FROM measures WHERE user_id = ? AND date >= ? ORDER BY date').bind(me.id, from).all(),
     ]);
     return json({ from, height_cm: me.height_cm, daily: daily.results, measures: measures.results });

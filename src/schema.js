@@ -83,6 +83,11 @@ const MIGRATIONS = [
    CREATE INDEX IF NOT EXISTS idx_daily_date    ON daily(date);
    CREATE INDEX IF NOT EXISTS idx_cheers_to     ON cheers(to_user, seen);
    CREATE INDEX IF NOT EXISTS idx_auth_fails    ON auth_fails(key, at);`,
+  // 2 — cardio e alimentação (foco em perda de gordura)
+  `ALTER TABLE users ADD COLUMN cardio_goal INTEGER NOT NULL DEFAULT 3;
+   ALTER TABLE daily ADD COLUMN cardio_min INTEGER;
+   ALTER TABLE daily ADD COLUMN diet_ok INTEGER;
+   ALTER TABLE daily ADD COLUMN protein_ok INTEGER;`,
 ];
 
 let ready = null;

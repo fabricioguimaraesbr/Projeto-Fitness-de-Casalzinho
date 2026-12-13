@@ -2,7 +2,7 @@
 
 Plataforma gamificada de saúde e condicionamento para o casal: missões semanais em dupla, sequência com escudos, níveis, medalhas e torcida. Os dados entram por lançamento manual ou automaticamente pelo app Saúde do iPhone, via Atalhos.
 
-**Foco:** longevidade, com menos gordura abdominal, mais reserva muscular e melhor condicionamento. As regras e a base científica estão em [`docs/CIENCIA.md`](docs/CIENCIA.md).
+**Foco:** perder gordura (prioridade agora) preservando e ganhando músculo, com longevidade como meta de longo prazo. As regras e a base científica estão em [`docs/CIENCIA.md`](docs/CIENCIA.md).
 
 ## O que já tem (v0.1)
 
@@ -64,7 +64,6 @@ O Worker `projeto-fitness-de-casalzinho` está ligado a este repositório (Worke
 ## Roadmap
 
 - [ ] Importar o export.zip do app Saúde (histórico completo)
-- [ ] Pilar de proteína/alimentação e água
 - [ ] Temporadas de 12 semanas com "chefões" (testes físicos)
 - [ ] Integração com o app de treino (cargas/séries)
 - [ ] Notificações push (torcida e lembretes)
