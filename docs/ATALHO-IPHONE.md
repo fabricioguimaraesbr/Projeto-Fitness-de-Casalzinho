@@ -1,5 +1,22 @@
 # Atalho do iPhone → Casalzinho Fit
 
+## Jeito fácil: Atalho pronto
+
+O arquivo `atalho/casalzinho-fit-sem-assinatura.shortcut` já vem montado. Ele lê do app Saúde os passos, os minutos de exercício e as calorias ativas do dia, mais o sono da última noite, e envia tudo para o app. Treino de força, cardio e alimentação vocês marcam na aba **Lançar**.
+
+1. **Assine o arquivo no Mac** (o iPhone só importa atalhos assinados). No Terminal, dentro da pasta do arquivo:
+   ```bash
+   shortcuts sign --mode anyone --input casalzinho-fit-sem-assinatura.shortcut --output "Casalzinho Fit.shortcut"
+   ```
+2. **Mande o "Casalzinho Fit.shortcut" para o iPhone** por AirDrop (ou iCloud Drive) e toque nele. Mande também para a Rafaela.
+3. **Cole o token quando o iPhone pedir.** Ele fica no app, em **Ajustes → Atalho do iPhone → Gerar token**.
+4. **Rode uma vez na mão** e toque em **Permitir** nos acessos ao Saúde. Deve aparecer a notificação "Dados do Saúde enviados".
+5. **Automatize:** app Atalhos → **Automação** → **+** → **Hora do Dia** → 22:00, Diariamente → **Executar Imediatamente** → escolha "Casalzinho Fit".
+
+Para gerar o arquivo de novo (outro endereço, por exemplo): `python3 tools/gerar_atalho.py https://seu-endereco/api/ingest`.
+
+## Montar à mão (alternativa)
+
 Um app web não lê o app Saúde direto, mas o app **Atalhos** lê. O Atalho junta os números do dia e envia para a API. Cada um de vocês monta o seu, no próprio iPhone, com o próprio token.
 
 > Os nomes das ações podem variar um pouco conforme a versão do iOS. Rodar o atalho mais de uma vez no mesmo dia não duplica nada, porque os valores daquele dia são atualizados.

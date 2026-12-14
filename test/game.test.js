@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeGame, dayXP, levelInfo, weekStart, addDays, coupleStreak, waistGoal, weightPace } from '../src/game.js';
-import { num, startStepGoal } from '../src/worker.js';
+import { num, startStepGoal, sleepSeconds, parseDuration } from '../src/worker.js';
 
 const F = { id: 1, name: 'Fabricio', step_goal: 8000, strength_goal: 3, sleep_goal: 7, height_cm: 172, compete: 1 };
 const R = { id: 2, name: 'Rafaela', step_goal: 8000, strength_goal: 2, sleep_goal: 7, height_cm: 162, compete: 0 };
@@ -83,4 +83,13 @@ test('ritmo de perda de peso', () => {
   assert.equal(p.kgPerWeek, -0.7);
   assert.equal(p.zone, 'ideal');             // faixa de 0,4 a 0,8 kg para ~80 kg
   assert.equal(weightPace(w.slice(0, 2), '2026-12-13'), null);
+});
+
+test('sono vindo do Atalho', () => {
+  assert.equal(parseDuration('1:06:52'), 4012);
+  assert.equal(parseDuration('28:09'), 1689);
+  assert.equal(parseDuration('3600'), 3600);
+  const v = 'Na Cama\nCentral\nProfundo\nAcordado\nREM';
+  const d = '8:00:00\n3:00:00\n1:30:00\n0:10:00\n1:45:00';
+  assert.equal(sleepSeconds(v, d) / 3600, 6.25);
 });

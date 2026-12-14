@@ -73,6 +73,30 @@ export function startStepGoal(avg) {
   return Math.min(10000, Math.max(4000, Math.round((a * 1.3) / 500) * 500));
 }
 
+// Soma o sono real a partir das amostras do app Saúde: ignora "Na cama" e "Acordado".
+// Durações chegam como "1:06:52" (h:mm:ss), "28:09" (mm:ss) ou segundos.
+const lines = (v) => (Array.isArray(v) ? v : String(v ?? '').split(/\r?\n/)).map((x) => String(x).trim()).filter(Boolean);
+export function parseDuration(t) {
+  const s = String(t).trim();
+  if (/^\d+(:\d{1,2}){1,2}$/.test(s)) {
+    const p = s.split(':').map(Number);
+    return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1];
+  }
+  const h = s.match(/(\d+[.,]?\d*)\s*h/), m = s.match(/(\d+)\s*min/), sec = s.match(/(\d+)\s*s(?![a-z])/);
+  if (h || m) return (h ? num(h[1]) * 3600 : 0) + (m ? +m[1] * 60 : 0) + (sec ? +sec[1] : 0);
+  return num(s) ?? 0;
+}
+export function sleepSeconds(values, durations) {
+  const vals = lines(values), durs = lines(durations);
+  let total = 0;
+  durs.forEach((d, i) => {
+    const v = (vals[i] || '').toLowerCase();
+    if (/cama|in bed|acordad|awake/.test(v)) return;
+    total += parseDuration(d);
+  });
+  return total;
+}
+
 // ---------- sessão ----------
 async function currentUser(req, env) {
   const cookie = req.headers.get('cookie') || '';
@@ -107,8 +131,12 @@ async function upsertDay(env, userId, d, body, source) {
     if (x != null && int) x = Math.round(x);
     if (x != null) vals[k] = x;
   }
-  // Atalho pode mandar sono em minutos ou segundos
+  // Atalho pode mandar sono em minutos, ou as amostras cruas do app Saúde (fases + durações)
   if (body.sleep_min != null && vals.sleep_h == null) vals.sleep_h = clamp(num(body.sleep_min) / 60, 0, 16);
+  if (body.sleep_durations != null && vals.sleep_h == null) {
+    const secs = sleepSeconds(body.sleep_values, body.sleep_durations);
+    if (secs > 0) vals.sleep_h = clamp(secs / 3600, 0, 16);
+  }
   const smin = num(body.strength_min);
   if (smin != null && vals.strength_sessions == null) vals.strength_sessions = smin >= 10 ? 1 : 0;
   if (body.strength === true || body.strength === 'true' || body.strength === 1) vals.strength_sessions = 1;
